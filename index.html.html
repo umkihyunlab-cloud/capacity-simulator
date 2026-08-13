@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>생산라인 제약이론(TOC) 실시간 시뮬레이션</title>
+  <style>
+    @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+
+    :root {
+      --bg: #090d16;
+      --panel: #111827;
+      --panel-border: rgba(255, 255, 255, 0.08);
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent-blue: #38bdf8;
+      --accent-green: #22c55e;
+      --accent-red: #ef4444;
+      --accent-amber: #f59e0b;
+    }
+
+    * { box-sizing: border-box; font-family: 'Pretendard', sans-serif; }
+
+    body {
+      margin: 0;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      padding: 20px 24px;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+    }
+
+    .header-tag {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      color: var(--accent-blue);
+      margin-bottom: 4px;
+    }
+
+    header h1 { margin: 0; font-size: 20px; font-weight: 700; color: #fff; }
+    .header-sub { font-size: 14px; font-weight: 700; color: var(--accent-blue); margin-top: 2px; }
+    header p { margin: 6px 0 0; font-size: 13px; color: var(--muted); line-height: 1.4; }
+    .header-author { margin-top: 8px; font-size: 12px; font-weight: 600; color: #cbd5e1; }
+
+    .clock-badge {
+      font-family: monospace; font-size: 16px; font-weight: 700;
+      color: var(--accent-blue); background: rgba(56, 189, 248, 0.1);
+      padding: 6px 14px; border-radius: 8px; border: 1px solid rgba(56, 189, 248, 0.2);
+      white-space: nowrap;
+    }
+
+    /* Controls */
+    .controls-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .ctrl-card {
+      background: var(--panel); border: 1px solid var(--panel-border);
+      border-radius: 12px; padding: 14px 18px; transition: border-color 0.2s;
+    }
+    .ctrl-card.is-bottleneck { border-color: var(--accent-red); }
+    .ctrl-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .ctrl-title { font-size: 13px; font-weight: 600; color: var(--muted); }
+    .ctrl-val { font-size: 20px; font-weight: 800; color: #fff; }
+    .ctrl-val small { font-size: 12px; color: var(--muted); font-weight: 400; }
+
+    input[type=range] {
+      width: 100%; height: 6px; border-radius: 3px;
+      background: #1f2937; appearance: none; outline: none;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      appearance: none; width: 16px; height: 16px; border-radius: 50%;
+      background: var(--accent-blue); cursor: pointer;
+    }
+    .ctrl-card.is-bottleneck input[type=range]::-webkit-slider-thumb { background: var(--accent-red); }
+
+    /* Action Buttons */
+    .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
+    button {
+      padding: 8px 14px; border-radius: 8px; font-size: 12px; font-weight: 700;
+      border: 1px solid var(--panel-border); background: rgba(255,255,255,0.05);
+      color: var(--text); cursor: pointer; transition: all 0.15s;
+    }
+    button:hover { background: rgba(255,255,255,0.1); }
+    button.btn-red { background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.3); color: #fca5a5; }
+    button.btn-green { background: rgba(34, 197, 94, 0.15); border-color: rgba(34, 197, 94, 0.3); color: #86efac; }
+    button.btn-blue { background: rgba(56, 189, 248, 0.15); border-color: rgba(56, 189, 248, 0.3); color: #7dd3fc; }
+
+    /* Canvas Screen */
+    .viewport {
+      background: var(--panel); border: 1px solid var(--panel-border);
+      border-radius: 16px; padding: 0; overflow: hidden; position: relative;
+    }
+    canvas { display: block; width: 100%; height: 280px; }
+
+    /* Metric Dashboard */
+    .metrics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .metric-card {
+      background: var(--panel); border: 1px solid var(--panel-border);
+      border-radius: 12px; padding: 14px 16px;
+    }
+    .metric-title { font-size: 12px; color: var(--muted); font-weight: 600; margin-bottom: 8px; }
+    .metric-row { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+    .metric-row span { color: var(--muted); }
+    .metric-row b { color: #fff; font-weight: 700; }
+    .progress { height: 6px; background: #1f2937; border-radius: 3px; overflow: hidden; margin-top: 8px; }
+    .progress-bar { height: 100%; background: var(--accent-blue); transition: width 0.2s; }
+    .progress-bar.idle { background: var(--accent-amber); }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <div>
+      <div class="header-tag">THEORY OF CONSTRAINTS</div>
+      <h1>🚗 흐름이 멈추는 순간, 병목이 보인다</h1>
+      <div class="header-sub">생산라인 제약이론(TOC) 실시간 시뮬레이션</div>
+      <p>공정능력의 차이가 대기재고(WIP), 병목(Bottleneck), 유휴능력(Idle Capacity)으로 어떻게 연결되는지 직접 조작하며 관찰해 보세요.</p>
+      <div class="header-author">Created by 국립부경대학교 경영대학 엄기현 교수 • 2026. 08. 12</div>
+    </div>
+    <div class="clock-badge" id="simClock">SIM 0.00 h</div>
+  </header>
+
+  <!-- Controls -->
+  <div class="controls-grid">
+    <div class="ctrl-card" id="card1">
+      <div class="ctrl-head">
+        <span class="ctrl-title">1공정 (프레임)</span>
+        <span class="ctrl-val" id="cap1Val">75 <small>대/h</small></span>
+      </div>
+      <input type="range" id="cap1" min="20" max="120" step="5" value="75">
+    </div>
+    <div class="ctrl-card is-bottleneck" id="card2">
+      <div class="ctrl-head">
+        <span class="ctrl-title">2공정 (바퀴 장착)</span>
+        <span class="ctrl-val" id="cap2Val">40 <small>대/h</small></span>
+      </div>
+      <input type="range" id="cap2" min="20" max="120" step="5" value="40">
+    </div>
+    <div class="ctrl-card" id="card3">
+      <div class="ctrl-head">
+        <span class="ctrl-title">3공정 (도색)</span>
+        <span class="ctrl-val" id="cap3Val">75 <small>대/h</small></span>
+      </div>
+      <input type="range" id="cap3" min="20" max="120" step="5" value="75">
+    </div>
+  </div>
+
+  <!-- Presets -->
+  <div class="btn-group">
+    <button class="btn-red" onclick="setPreset(75, 40, 75)">⚠️ 병목 발생 (75 / 40 / 75)</button>
+    <button class="btn-green" onclick="setPreset(75, 75, 75)">⚖️ 균형 라인 (75 / 75 / 75)</button>
+    <button class="btn-blue" onclick="setPreset(75, 95, 75)">🚀 병목 해소 (75 / 95 / 75)</button>
+    <button onclick="toggleSim()" id="pauseBtn">⏸ 일시정지</button>
+    <button onclick="resetSim()">↺ 초기화</button>
+  </div>
+
+  <!-- Animation Canvas Viewport -->
+  <div class="viewport">
+    <canvas id="simCanvas"></canvas>
+  </div>
+
+  <!-- Dashboard Metrics -->
+  <div class="metrics-grid">
+    <div class="metric-card">
+      <div class="metric-title">1공정 가동 현황</div>
+      <div class="metric-row"><span>실제 처리량:</span><b id="m1Out">75 대/h</b></div>
+      <div class="metric-row"><span>유휴 능력(Idle):</span><b id="m1Idle" style="color:var(--accent-green)">0 대/h</b></div>
+      <div class="progress"><div class="progress-bar" id="m1Bar" style="width: 100%;"></div></div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-title">2공정 가동 현황</div>
+      <div class="metric-row"><span>실제 처리량:</span><b id="m2Out">40 대/h</b></div>
+      <div class="metric-row"><span>유휴 능력(Idle):</span><b id="m2Idle" style="color:var(--accent-green)">0 대/h</b></div>
+      <div class="progress"><div class="progress-bar" id="m2Bar" style="width: 100%;"></div></div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-title">3공정 가동 현황</div>
+      <div class="metric-row"><span>실제 처리량:</span><b id="m3Out">40 대/h</b></div>
+      <div class="metric-row"><span>유휴 능력(Idle):</span><b id="m3Idle" style="color:var(--accent-amber)">35 대/h</b></div>
+      <div class="progress"><div class="progress-bar idle" id="m3Bar" style="width: 53%;"></div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let c1 = 75, c2 = 40, c3 = 75;
+  let q12 = 0, q23 = 0;
+  let simHours = 0;
+  let running = true;
+  let lastTime = performance.now();
+
+  const SEC_PER_SIM_HOUR = 12;
+
+  const canvas = document.getElementById('simCanvas');
+  const ctx = canvas.getContext('2d');
+
+  function resizeCanvas() {
+    canvas.width = canvas.parentElement.clientWidth;
+    canvas.height = 280;
+  }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  class CarParticle {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+      this.color = ['#38bdf8', '#818cf8', '#34d399', '#f43f5e', '#fbbf24'][Math.floor(Math.random() * 5)];
+    }
+
+    draw(ctx) {
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      
+      // Car Body
+      ctx.fillStyle = this.color;
+      ctx.beginPath();
+      ctx.roundRect(-12, -7, 24, 14, 4);
+      ctx.fill();
+
+      // Roof
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.beginPath();
+      ctx.roundRect(-4, -5, 10, 10, 2);
+      ctx.fill();
+
+      // Wheels
+      ctx.fillStyle = '#000';
+      ctx.fillRect(-8, -9, 4, 2);
+      ctx.fillRect(4, -9, 4, 2);
+      ctx.fillRect(-8, 7, 4, 2);
+      ctx.fillRect(4, 7, 4, 2);
+
+      ctx.restore();
+    }
+  }
+
+  let cars = [];
+  let spawnTimer1 = 0;
+
+  const inputs = [document.getElementById('cap1'), document.getElementById('cap2'), document.getElementById('cap3')];
+  inputs.forEach((input, idx) => {
+    input.addEventListener('input', (e) => {
+      const val = parseInt(e.target.value);
+      if (idx === 0) c1 = val;
+      if (idx === 1) c2 = val;
+      if (idx === 2) c3 = val;
+      updateCapsDisplay();
+    });
+  });
+
+  function setPreset(a, b, c) {
+    c1 = a; c2 = b; c3 = c;
+    inputs[0].value = a; inputs[1].value = b; inputs[2].value = c;
+    updateCapsDisplay();
+  }
+
+  function updateCapsDisplay() {
+    document.getElementById('cap1Val').innerHTML = `${c1} <small>대/h</small>`;
+    document.getElementById('cap2Val').innerHTML = `${c2} <small>대/h</small>`;
+    document.getElementById('cap3Val').innerHTML = `${c3} <small>대/h</small>`;
+  }
+
+  function toggleSim() {
+    running = !running;
+    document.getElementById('pauseBtn').textContent = running ? '⏸ 일시정지' : '▶ 다시시작';
+  }
+
+  function resetSim() {
+    q12 = 0; q23 = 0; simHours = 0; cars = [];
+    setPreset(75, 40, 75);
+  }
+
+  function drawStation(x, y, label, cap, isBottleneck, isStarved) {
+    const w = 80, h = 100;
+    
+    ctx.fillStyle = isBottleneck ? '#2a1215' : '#111827';
+    ctx.strokeStyle = isBottleneck ? '#ef4444' : (isStarved ? '#f59e0b' : '#38bdf8');
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(x - w/2, y - h/2, w, h, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#9ca3af';
+    ctx.font = 'bold 11px Pretendard';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, x, y - 28);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 20px Pretendard';
+    ctx.fillText(cap, x, y + 2);
+    ctx.font = '10px Pretendard';
+    ctx.fillStyle = '#6b7280';
+    ctx.fillText('대/시간', x, y + 16);
+
+    let badgeText = isBottleneck ? 'BOTTLENECK' : (isStarved ? 'IDLE' : 'NORMAL');
+    let badgeColor = isBottleneck ? '#ef4444' : (isStarved ? '#f59e0b' : '#22c55e');
+
+    ctx.fillStyle = badgeColor;
+    ctx.beginPath();
+    ctx.roundRect(x - 32, y + 28, 64, 14, 7);
+    ctx.fill();
+
+    ctx.fillStyle = '#000000';
+    ctx.font = '900 8px Pretendard';
+    ctx.fillText(badgeText, x, y + 38);
+  }
+
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+
+    if (running) {
+      const dh = dt / SEC_PER_SIM_HOUR;
+      simHours += dh;
+
+      // --- Precise Flow Calculation ---
+      const r1 = c1;
+      const available2 = r1 + (q12 / dh);
+      const r2 = Math.min(c2, available2);
+
+      const available3 = r2 + (q23 / dh);
+      const r3 = Math.min(c3, available3);
+
+      q12 += (r1 - r2) * dh;
+      q23 += (r2 - r3) * dh;
+
+      if (q12 < 0.001) q12 = 0;
+      if (q23 < 0.001) q23 = 0;
+
+      const idle1 = Math.max(0, c1 - r1);
+      const idle2 = Math.max(0, c2 - r2);
+      const idle3 = Math.max(0, c3 - r3);
+
+      document.getElementById('simClock').textContent = `SIM ${simHours.toFixed(2)} h`;
+      updateMetricUI(1, r1, idle1, c1);
+      updateMetricUI(2, r2, idle2, c2);
+      updateMetricUI(3, r3, idle3, c3);
+
+      // --- Canvas Rendering ---
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const roadY = canvas.height / 2;
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(0, roadY - 20, canvas.width, 40);
+      
+      ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+      ctx.setLineDash([12, 12]);
+      ctx.beginPath();
+      ctx.moveTo(0, roadY);
+      ctx.lineTo(canvas.width, roadY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const g1X = canvas.width * 0.2;
+      const g2X = canvas.width * 0.5;
+      const g3X = canvas.width * 0.8;
+
+      // Spawn Cars
+      spawnTimer1 += dt;
+      if (spawnTimer1 >= (3600 / r1) / 300) {
+        cars.push(new CarParticle(0, roadY));
+        spawnTimer1 = 0;
+      }
+
+      // --- Fixed Smooth Car Movement & Queue Mechanics ---
+      // Sort cars from right to left so leading cars move first
+      cars.sort((a, b) => b.x - a.x);
+
+      const baseSpeed = 2.8;
+
+      for (let i = 0; i < cars.length; i++) {
+        let car = cars[i];
+        let prevCar = i > 0 ? cars[i - 1] : null;
+
+        let targetX = car.x + baseSpeed;
+
+        // 1. Maintain distance from car ahead (minimum 28px gap)
+        if (prevCar && targetX > prevCar.x - 28) {
+          targetX = prevCar.x - 28;
+        }
+
+        // 2. Stop before Gate 2 ONLY IF there is queue in q12
+        if (car.x < g2X - 25 && targetX >= g2X - 25 && q12 > 0) {
+          targetX = Math.min(targetX, g2X - 25);
+        }
+
+        // 3. Stop before Gate 3 ONLY IF there is queue in q23
+        if (car.x < g3X - 25 && targetX >= g3X - 25 && q23 > 0) {
+          targetX = Math.min(targetX, g3X - 25);
+        }
+
+        car.x = targetX;
+        car.draw(ctx);
+      }
+
+      // Remove cars offscreen
+      cars = cars.filter(c => c.x <= canvas.width + 30);
+
+      // Render Queue Counters
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = '700 13px Pretendard';
+      ctx.textAlign = 'center';
+      ctx.fillText(`대기: ${Math.round(q12)}대`, (g1X + g2X)/2, roadY - 35);
+      ctx.fillText(`대기: ${Math.round(q23)}대`, (g2X + g3X)/2, roadY - 35);
+
+      const minCap = Math.min(c1, c2, c3);
+      drawStation(g1X, roadY, '1공정 (프레임)', c1, c1 === minCap, idle1 > 0);
+      drawStation(g2X, roadY, '2공정 (바퀴)', c2, c2 === minCap, idle2 > 0);
+      drawStation(g3X, roadY, '3공정 (도색)', c3, c3 === minCap, idle3 > 0);
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  function updateMetricUI(id, actual, idle, cap) {
+    document.getElementById(`m${id}Out`).textContent = `${actual.toFixed(0)} 대/h`;
+    const idleElem = document.getElementById(`m${id}Idle`);
+    idleElem.textContent = `${idle.toFixed(0)} 대/h`;
+    idleElem.style.color = idle > 0 ? 'var(--accent-amber)' : 'var(--accent-green)';
+
+    const utilPct = cap > 0 ? ((actual / cap) * 100).toFixed(0) : 0;
+    const bar = document.getElementById(`m${id}Bar`);
+    bar.style.width = `${utilPct}%`;
+    bar.className = idle > 0 ? 'progress-bar idle' : 'progress-bar';
+
+    const card = document.getElementById(`card${id}`);
+    const minCap = Math.min(c1, c2, c3);
+    card.classList.toggle('is-bottleneck', cap === minCap);
+  }
+
+  updateCapsDisplay();
+  requestAnimationFrame(loop);
+</script>
+
+</body>
+</html>
